@@ -1,4 +1,4 @@
-import { segmentHits, spells, waypoint } from './combat.js';
+import { bossPhase, magicNames, segmentHits, spells, waypoint } from './combat.js';
 
 export const WIDTH = 480;
 export const HEIGHT = 288;
@@ -48,7 +48,7 @@ export class Game {
   makeEnemy(data) {
     const max = Math.ceil((data.boss ? 58 : 23) * this.combat.health);
     return { ...data, hp: max, max, homeX: data.x, homeY: data.y,
-      status:null, statusTime:0, burnTick:0, windup:0, rest:0, flash:0, opening:0, exposed:0, phase:0, attacks:0, pathTime:0 };
+      status:null, statusTime:0, burnTick:0, windup:0, rest:0, flash:0, magicUnlocked:false, exposed:false, phase:0, attacks:0, pathTime:0 };
   }
 
   effect(x, y, kind, color, direction = [0, -1]) {
@@ -104,6 +104,7 @@ export class Game {
     p.guard = .8;
     p.guardWait = 1.15;
     this.effect(p.x,p.y,'burst','#c0d8e8');
+    this.unlockBossMagic('guard');
   }
 
   dodge() {
@@ -115,6 +116,7 @@ export class Game {
     p.guard = 0;
     p.evade = p.direction.slice();
     this.effect(p.x,p.y,'burst','#d7e3bd');
+    this.unlockBossMagic('dodge');
   }
 
   tick(dt, dx, dy) {
@@ -144,11 +146,24 @@ export class Game {
     this.effects = this.effects.filter(effect => effect.age < .55);
   }
 
-  phase(e) { return e.phases?.[e.phase]; }
+  get activeBoss() {
+    if (this.arenaActive) return this.enemies.find(e=>e.boss && e.hp>0);
+  }
+
+  phase(e) { return bossPhase(this.stage.id,e.phases,e.phase); }
+
+  unlockBossMagic(action) {
+    const boss=this.activeBoss;
+    if (!boss || boss.magicUnlocked || this.knockedOut) return;
+    const phase=this.phase(boss);
+    if (phase.unlock!=='either' && phase.unlock!==action) return;
+    boss.magicUnlocked=true;
+    this.ui.toast(magicNames[phase.element]+'が有効になった！');
+  }
 
   tickEnemy(e,dt) {
     const p = this.player;
-    for (const timer of ['flash','rest','opening','exposed','statusTime','pathTime']) {
+    for (const timer of ['flash','rest','statusTime','pathTime']) {
       e[timer] = Math.max(0,e[timer]-dt);
     }
     if (!e.statusTime) e.status = null;
@@ -207,7 +222,6 @@ export class Game {
 
   resolveAttack(e) {
     const p=this.player;
-    const phase=this.phase(e);
     e.rest = e.boss ? 1.5 : 1;
     const range = distance(e,p);
     if (e.pattern==='shot') {
@@ -223,9 +237,6 @@ export class Game {
     if (area) this.effect(e.x,e.y,'wave','#f8ab73');
     const dodged=p.dodge || (area && range<=155 && distance(e.aim,p)>26);
     const hit=distance(e,p)<=reach && this.clear(e,p,2);
-    if (phase?.guard && this.clear(e,p) && range<155 && (dodged || (hit && p.guard))) {
-      e.opening=3.8;
-    }
     if (hit && !dodged) this.hurt(e,area?3:0);
     if (e.pattern==='cross') {
       for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
@@ -312,7 +323,6 @@ export class Game {
         this.move(e,-p.direction[1]*16,p.direction[0]*16,5);
         continue;
       }
-      if (e.boss) e.exposed=0;
       p.combo=p.comboTime ? (p.combo+1)%3:1;
       p.comboTime=1;
       this.damage(e,(strong?20:11)+this.save.weapon*3+this.save.level+(p.combo===0?4:0));
@@ -368,7 +378,7 @@ export class Game {
 
   hitSpell(e,spell) {
     const phase=this.phase(e);
-    if (e.boss && (this.supports(e) || spell.id!==phase.element || (phase.guard && !e.opening))) {
+    if (e.boss && (this.supports(e) || spell.id!==phase.element || (phase.unlock && !e.magicUnlocked))) {
       this.rejectAttack(e,'守りが固い間に魔法を当てた');
       return;
     }
@@ -376,16 +386,13 @@ export class Game {
       this.effect(e.x,e.y,'burst','#95aab7');
       return;
     }
-    if (e.boss && e.exposed) return;
     e.status=spell.effect;
     e.statusTime=e.boss?2.1:spell.id==='fire'?2.6:spell.id==='ice'?1.65:1.1;
     e.burnTick=.3;
     if (spell.effect!=='burn') e.windup=0;
     this.effect(e.x,e.y,'burst',spell.color);
-    if (e.boss) {
-      e.exposed=2.1;
-      e.opening=0;
-    } else this.damage(e,spell.id==='thunder'?12:8);
+    if (e.boss) e.exposed=true;
+    else this.damage(e,spell.id==='thunder'?12:8);
   }
 
   damage(e, amount) {
@@ -394,7 +401,9 @@ export class Game {
     if (nextPhase && e.hp-amount<=threshold) {
       e.hp=threshold;
       e.phase+=1;
-      e.exposed=e.opening=e.statusTime=e.windup=0;
+      e.magicUnlocked=false;
+      e.exposed=false;
+      e.statusTime=e.windup=0;
       e.status=null;
       e.rest=.35;
       this.effect(e.x,e.y,'wave','#e8cb96');

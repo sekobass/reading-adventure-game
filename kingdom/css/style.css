@@ -32,3 +32,5 @@ footer a{color:var(--gold)}
 .answer-sources .reading{margin:0 0 1.1rem;line-height:1.9;overflow-wrap:anywhere}.answer-sources .reading:last-child{margin-bottom:.25rem}
 .answer-response .plan-choices button{font-size:1rem;text-align:left;min-height:48px}
 @media(max-width:675px){.answer-layout{grid-template-columns:1fr}.answer-sources{padding:.6rem .75rem}}
+.boss-guide{padding:.45rem .8rem;background:#392a3d;border-top:1px solid var(--line);font-size:.88rem;line-height:1.5}.boss-guide strong{color:var(--gold);display:block}.boss-guide span+span{margin-inline-start:.35em}
+@media(orientation:landscape) and (max-height:850px){body.touch-active .game:has(#boss-guide:not([hidden])) .viewport canvas{max-height:max(145px,calc(100dvh - 355px))}}
