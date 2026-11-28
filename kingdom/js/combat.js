@@ -1,3 +1,18 @@
+export const magicNames={fire:'炎魔法',ice:'氷魔法',thunder:'雷魔法'};
+
+export function bossPhase(stageId,phases,index) {
+  const phase=phases?.[index];
+  if (!phase) return;
+  if (stageId===2 && index===phases.length-1) return {...phase,element:'thunder',unlock:'dodge'};
+  return phase.guard?{...phase,unlock:'either'}:phase;
+}
+
+export function unlockInstruction(phase) {
+  if (!phase.unlock) return '';
+  const action=phase.unlock==='dodge'?'回避':'防御または回避';
+  return action+'を1回すると'+magicNames[phase.element]+'が有効になる';
+}
+
 export const spells = [
   { id:'fire', color:'#ff9c62', effect:'burn', cost:9, cooldown:.8 },
   { id:'ice', color:'#93eaff', effect:'freeze', cost:9, cooldown:.9 },

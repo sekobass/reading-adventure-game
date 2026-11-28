@@ -39,9 +39,9 @@ function fight(game,boss) {
     const support=game.enemies.find(e=>e.arena && e.role==='support' && e.hp>0);
     if (support) {
       const hp=boss.hp;
-      game.hitSpell(boss,spells.find(s=>s?.id===boss.phases[boss.phase].element));
+      game.hitSpell(boss,spells.find(s=>s?.id===game.phase(boss).element));
       assert.equal(boss.hp,hp);
-      assert.equal(boss.exposed,0);
+      assert.equal(boss.exposed,false);
       Object.assign(p,{x:support.x-19,y:support.y});
       for (let i=0;i<5 && support.hp;i++) {
         face(p,support);
@@ -53,21 +53,21 @@ function fight(game,boss) {
     advance(game,1.05);
     if (p.mp<12) advance(game,4.5);
     Object.assign(p,{x:Math.max(game.stage.arena.x+16,boss.x-22),y:boss.y});
-    const phase=boss.phases[boss.phase];
-    if (phase.guard && !boss.opening) {
-      const deadline=game.clock+5;
-      while (boss.windup<=0 && game.clock<deadline) advance(game,.02);
-      assert.ok(boss.windup>0);
-      advance(game,Math.max(0,boss.windup-.15));
-      game.guard();
-      advance(game,.84);
-      assert.ok(boss.opening>0);
+    const phase=game.phase(boss);
+    if (phase.unlock && !boss.magicUnlocked) {
+      if (phase.unlock==='dodge') game.dodge();
+      else game.guard();
+      assert.ok(boss.magicUnlocked);
+      advance(game,.85);
+      Object.assign(p,{x:Math.max(game.stage.arena.x+16,boss.x-22),y:boss.y});
     }
-    game.slot=spells.findIndex(spell=>spell?.id===phase.element);
-    face(p,boss);
-    game.cast();
-    advance(game,.22);
-    assert.equal(boss.status,spells[game.slot].effect);
+    if (!boss.exposed) {
+      game.slot=spells.findIndex(spell=>spell?.id===phase.element);
+      face(p,boss);
+      game.cast();
+      advance(game,.22);
+      assert.equal(boss.status,spells[game.slot].effect);
+    }
     face(p,boss);
     game.attack();
   }
@@ -161,7 +161,7 @@ test('新版の閉鎖扉は強攻撃と氷を遮り、同じ距離の広間内�
   const boss=game.enemies.find(e=>e.boss);
   const {x,y}=game.stage.arena;
   Object.assign(game.player,{x:x-8,y,direction:[1,0]});
-  Object.assign(boss,{x:x+20,y,rest:5,exposed:2});
+  Object.assign(boss,{x:x+20,y,rest:5,exposed:true});
   const hp=boss.hp;
   game.attack(true);
   assert.equal(boss.hp,hp);
@@ -171,7 +171,7 @@ test('新版の閉鎖扉は強攻撃と氷を遮り、同じ距離の広間内�
   assert.equal(boss.status,null);
   assert.equal(game.projectiles.length,0);
   Object.assign(game.player,{x:x+20,y,cast:0,attack:0,direction:[1,0]});
-  Object.assign(boss,{x:x+48,y,exposed:0});
+  Object.assign(boss,{x:x+48,y,exposed:false});
   game.cast();
   advance(game,.2);
   assert.equal(boss.status,'freeze');
@@ -227,3 +227,69 @@ test('改訂前の履歴と、初回回答時間を記録したLv.10のバック
   assert.match(historyCsv([old,recent]),/初回回答秒/);
   assert.match(historyCsv([old,recent]),/"2.31"/);
 });
+
+for (const stageId of [2,4,6]) for (const action of stageId===2?['dodge']:['guard','dodge']) {
+  test('番人 '+stageId+' の'+action+'で最終形態を解除し、時間経過・攻撃・再挑戦を確認する',()=>{
+    const q=questions.find(q=>q.id==='r2-k'+stageId+'-l3-2');
+    const {game}=make(q);
+    prepare(game);
+    operate(game,q.plan.destination);
+    operate(game,'gate');
+    const boss=game.activeBoss;
+    const p=game.player;
+    p.invincible=100;
+    const first=spells.find(s=>s?.id===game.phase(boss).element);
+    game.hitSpell(boss,first);
+    advance(game,5);
+    assert.ok(boss.exposed); // The status animation can end before a sword hit.
+    game.damage(boss,boss.max);
+    assert.equal(boss.phase,1);
+    assert.equal(boss.exposed,false);
+    game.dodge(); // A dodge in an earlier form does not unlock the last form.
+    game.damage(boss,boss.max);
+    assert.equal(boss.phase,2);
+    game.dodge(); // This input is still on cooldown.
+    assert.equal(boss.magicUnlocked,false);
+    const spell=spells.find(s=>s?.id===game.phase(boss).element);
+    if (stageId===2) {
+      assert.equal(spell.id,'thunder');
+      advance(game,1.2);
+      game.guard();
+      assert.equal(boss.magicUnlocked,false);
+    }
+    const support=game.enemies.find(e=>e.arena && e.role==='support');
+    if (support) {
+      game.hitSpell(boss,spell);
+      assert.equal(boss.exposed,false);
+      game.damage(support,support.hp);
+    }
+    advance(game,1.5);
+    game.hitSpell(boss,spell);
+    assert.equal(boss.exposed,false);
+    boss.rest=30;
+    game[action]();
+    assert.ok(boss.magicUnlocked);
+    advance(game,6);
+    game.hitSpell(boss,spell);
+    assert.equal(boss.status,spell.effect);
+    advance(game,5);
+    assert.equal(boss.status,null);
+    assert.ok(boss.exposed && boss.magicUnlocked);
+    game.hitSpell(boss,spell);
+    assert.equal(boss.status,spell.effect);
+    Object.assign(p,{x:boss.x-22,y:boss.y,direction:[1,0]});
+    const hp=boss.hp;
+    game.attack();
+    assert.ok(boss.hp<hp && boss.hp>0);
+    assert.ok(boss.exposed && boss.magicUnlocked);
+    p.invincible=0;
+    p.hp=1;
+    game.hurt(boss);
+    assert.ok(game.knockedOut);
+    game.retry();
+    assert.equal(game.activeBoss,undefined);
+    operate(game,'gate');
+    assert.equal(game.activeBoss.phase,0);
+    assert.equal(game.activeBoss.magicUnlocked,false);
+  });
+}

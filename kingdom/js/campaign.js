@@ -1,3 +1,5 @@
+import { bossPhase, magicNames, unlockInstruction } from './combat.js';
+
 export const readingLevels=Array.from({length:10},(_,i)=>i+1);
 export const chapters=['消えた村人','裏切り者のいる村','呪われた森林'];
 
@@ -56,12 +58,14 @@ export function readBackup(value,maxStage) {
 }
 
 export function battleGuide(question) {
-  const names={fire:'炎',ice:'氷',thunder:'雷'};
   const enemies=[...question.enemies,...question.rules.flatMap(r=>[r.then.spawn].flat().filter(Boolean))];
   return enemies.filter(e=>e.boss).map(enemy=>({
     name:enemy.name ?? '番人',
-    steps:enemy.phases.map((phase,i)=>
-      '第'+(i+1)+'段階：'+(phase.summon?'小さな守り手を先に倒す。':'')+
-      (phase.guard?'攻撃を防御するか、回避する。':'')+names[phase.element]+'を当ててから剣で攻撃する。'),
+    steps:enemy.phases.map((_,i)=>{
+      const phase=bossPhase(question.stageId,enemy.phases,i);
+      const unlock=unlockInstruction(phase);
+      return '第'+(i+1)+'段階：'+(phase.summon?'小さな守り手を先に倒す。':'')+
+        (unlock?unlock+'。':'')+magicNames[phase.element]+'を1回当てると、この形態の間は剣が有効になる。';
+    }),
   }));
 }

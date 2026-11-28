@@ -35,7 +35,7 @@ before(async () => {
         ? `self.addEventListener('install', event => event.waitUntil(caches.open('reading-dungeon-'+self.registration.scope+'-v0.1.1')));
            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomLegacyWorker && relative==='kingdom/sw.js'
-          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.2')));
+          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.3')));
               self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomUpdate && relative==='kingdom/data/questions.json' && request.url.includes('refresh=1')
           ? kingdomUpdate : await readFile(file);
@@ -577,7 +577,7 @@ test('七つの封印のキャッシュを更新し、旧版側のキャッシ�
   kingdomLegacyWorker=true;
   try {
     const url=new URL('./kingdom/',base).href;
-    const oldCache='seven-seals-'+url+'-v1.0.0-dev.2';
+    const oldCache='seven-seals-'+url+'-v1.0.0-dev.3';
     const previousGame='reading-dungeon-'+base+'-v0.2.0';
     const page=await context.newPage();
     await page.goto(url);
@@ -617,3 +617,79 @@ test('七つの封印で未取得の資料の場所を案内する', {timeout:12
     assert.equal(await page.locator('.plan-choices button').count(),0);
   } finally {await context.close();}
 });
+
+for (const stage of [2,4,6]) for (const touch of [false,true]) {
+  const dodge=stage===2;
+  const name={2:'鐘番の隠れ部屋',4:'偽印の取引',6:'根の下の封印'}[stage];
+  test('七つの封印のボス案内 ステージ'+stage+' '+(touch?'タッチ':'PC')+'の'+(dodge?'回避':'防御'),{timeout:18000},async()=>{
+    const context=await browser.newContext({hasTouch:touch,isMobile:touch,viewport:{width:touch?1024:1280,height:touch?768:900}});
+    try {
+      await context.addInitScript(stage=>{
+        localStorage.setItem('seven-seals-v1:snapshot',JSON.stringify({
+          progress:{level:1,xp:0,gold:0,weapon:0,armor:0,charm:false,inventory:{回復薬:3},unlocked:stage,cleared:[],variants:{},archive:{},route:'protect',
+            settings:{reading:3,combat:'normal',text:20,touch:'auto',sound:false}},history:[],
+        }));
+      },stage);
+      const page=await context.newPage();
+      await page.goto(new URL('./kingdom/',base).href);
+      const tap=node=>touch?node.tap():node.click();
+      // Use the game engine to arrange the last form. Inputs and HUD updates
+      // below go through the live browser, without a production test hook.
+      await page.evaluate(async()=>{
+        const {Game}=await import('./js/game.js');
+        const tick=Game.prototype.tick;
+        Game.prototype.tick=function(...args){window.battleFixture=this; return tick.apply(this,args);};
+      });
+      await tap(page.locator('#start:enabled'));
+      await tap(page.getByRole('button',{name:new RegExp(name)}));
+      await page.waitForFunction(()=>window.battleFixture);
+      await page.evaluate(()=>{
+        const game=window.battleFixture;
+        const {plan}=game.question;
+        for (const id of plan.sources) game.notes.add(id);
+        game.propose(plan.options.findIndex(option=>option.correct));
+        game.operate(game.objects.find(o=>o.id===plan.destination));
+        game.operate(game.objects.find(o=>o.id==='gate'));
+        const boss=game.activeBoss;
+        game.damage(boss,boss.max);
+        game.damage(boss,boss.max);
+        Object.assign(game.player,{x:379,y:145,direction:[0,1]});
+        Object.assign(boss,{x:410,y:99,rest:20});
+      });
+      const guide=page.getByRole('region',{name:'ボス戦の案内'});
+      await guide.getByText(/形態 3/).waitFor();
+      await guide.getByText(dodge?'回避を1回すると雷魔法が有効になる':'防御または回避を1回すると雷魔法が有効になる',{exact:true}).waitFor();
+      if (touch) await tap(page.getByRole('button',{name:dodge?'回避':'防御',exact:true}));
+      else await page.keyboard.press(dodge?'ShiftLeft':'KeyF');
+      await guide.getByText('雷魔法が有効になった！',{exact:true}).waitFor();
+      if (touch) assert.ok(await guide.evaluate(e=>{const box=e.getBoundingClientRect();return box.top>=0 && box.bottom<=innerHeight;}));
+      if (stage===6) {
+        await guide.getByText('小さな守り手を先に倒そう。',{exact:true}).waitFor();
+        await page.evaluate(()=>{
+          const game=window.battleFixture;
+          const support=game.enemies.find(e=>e.role==='support' && e.arena);
+          game.damage(support,support.hp);
+        });
+      }
+      await delay(4200);
+      await guide.getByText('雷魔法が有効になった！',{exact:true}).waitFor();
+      await page.evaluate(()=>{
+        const game=window.battleFixture;
+        Object.assign(game.player,{x:379,y:99,direction:[1,0]});
+      });
+      if (touch) {
+        await tap(page.locator('[data-slot="3"]'));
+        await tap(page.getByRole('button',{name:'魔法・道具',exact:true}));
+      } else {
+        await page.keyboard.press('Digit4');
+        await page.keyboard.press('KeyQ');
+      }
+      await guide.getByText('剣で攻撃しよう！',{exact:true}).waitFor();
+      if (touch) await tap(page.getByRole('button',{name:'攻撃',exact:true}));
+      else await page.keyboard.press('Space');
+      await page.waitForFunction(()=>{const boss=window.battleFixture.activeBoss;return boss.hp<Math.ceil(boss.max/3);});
+      await guide.getByText('雷魔法が有効になった！',{exact:true}).waitFor();
+      await guide.getByText('剣で攻撃しよう！',{exact:true}).waitFor();
+    } finally {await context.close();}
+  });
+}

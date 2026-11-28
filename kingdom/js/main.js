@@ -1,3 +1,4 @@
+import { magicNames, unlockInstruction } from './combat.js';
 import { Game, maxHP, maxMP } from './game.js';
 import { music } from './music.js';
 import { renderer } from './render.js';
@@ -135,8 +136,28 @@ function updateObjective() {
   choose.hidden=Boolean(missing.length || game.flags.has('planned'));
 }
 
+function updateBossGuide() {
+  const guide=$('#boss-guide');
+  const boss=game?.activeBoss;
+  guide.hidden=!boss;
+  if (!boss) return;
+  const phase=game.phase(boss);
+  const heading=(boss.name ?? '番人')+'　形態 '+(boss.phase+1)+' / '+boss.phases.length;
+  const head=$('#boss-form');
+  if (head.textContent!==heading) head.textContent=heading;
+  const magic=magicNames[phase.element];
+  const status=phase.unlock&&boss.magicUnlocked?magic+'が有効になった！':phase.unlock?unlockInstruction(phase):'弱点：'+magic;
+  const next=game.supports(boss)?'小さな守り手を先に倒そう。':
+    boss.exposed?'剣で攻撃しよう！':phase.unlock&&!boss.magicUnlocked?'この形態の間、解除状態が続きます。':magic+'を1回当てよう。';
+  const statusNode=$('#boss-status');
+  const instruction=$('#boss-next');
+  if (statusNode.textContent!==status) statusNode.textContent=status;
+  if (instruction.textContent!==next) instruction.textContent=next;
+}
+
 function updateHUD() {
   updateObjective();
+  updateBossGuide();
   if (!game) return;
   const p = game.player;
   const stats = `Lv.${save.level}　HP ${p.hp}/${maxHP(save)}　MP ${Math.floor(p.mp)}/${maxMP(save)}　気力 ${Math.floor(p.stamina)}`;
