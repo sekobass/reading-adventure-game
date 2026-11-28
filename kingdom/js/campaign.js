@@ -1,3 +1,4 @@
+export const readingLevels=Array.from({length:10},(_,i)=>i+1);
 export const chapters=['消えた村人','裏切り者のいる村','呪われた森林'];
 
 export function chooseVariant(bank,stageId,progress,repeat=false) {
@@ -40,11 +41,13 @@ export function readBackup(value,maxStage) {
       !Number.isInteger(p.level) || p.level<1 || ![null,'disclose','protect'].includes(p.route) ||
       !p.archive || !Object.values(p.archive).every(a=>typeof a?.title==='string' && typeof a.text==='string') ||
       !p.variants || !Object.values(p.variants).every(nonnegative) ||
-      ![1,2,3,4,5].includes(p.settings?.reading) || !['easy','normal','hard'].includes(p.settings.combat) ||
+      !readingLevels.includes(p.settings?.reading) || !['easy','normal','hard'].includes(p.settings.combat) ||
       !['auto','on','off'].includes(p.settings.touch) || typeof p.settings.sound!=='boolean' ||
       ![18,20,22,24,26].includes(p.settings.text) ||
       h.some(r=>!r || typeof r.problem!=='string' || typeof r.type!=='string' || !validStage(r.stage) ||
         !Array.isArray(r.mistakes) || !r.mistakes.every(m=>typeof m==='string') ||
+        (r.answerMs!=null && !nonnegative(r.answerMs)) ||
+        (r.firstCorrect!=null && typeof r.firstCorrect!=='boolean') ||
         (r.answersCorrect!==undefined && (!nonnegative(r.answersCorrect) || r.answersCorrect>r.attempts)) ||
         !['readingMs','playMs','attempts','reasonsCorrect','evidenceCorrect','retry','defeats','hints','rereads','tacticalErrors'].every(key=>nonnegative(r[key])))) {
     throw new Error('Ver.1.0のバックアップ形式と内容を確認してください。');
