@@ -313,15 +313,15 @@ test('問題管理の追加・入力チェック・編集・複製・削除・�
     await page.getByRole('button',{name:'入力をチェック'}).click();
     await page.getByText(/問題ID、ステージ、難易度/).waitFor();
     await page.getByLabel('目標',{exact:true}).fill('テスト専用の目標');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByText('このブラウザに下書きを保存しました。').waitFor();
     await page.getByLabel('解説',{exact:true}).fill('編集済みの解説');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     assert.equal(await page.getByLabel('解説',{exact:true}).inputValue(),'編集済みの解説');
     const saved=await page.getByLabel('問題ID',{exact:true}).inputValue();
     await page.getByRole('button',{name:'複製',exact:true}).click();
     assert.notEqual(await page.getByLabel('問題ID',{exact:true}).inputValue(),saved);
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByRole('button',{name:'削除',exact:true}).click();
     await page.getByRole('button',{name:'削除を確定'}).click();
     await page.getByLabel('問題を選択').selectOption(saved);
@@ -550,7 +550,7 @@ test('新版の問題管理で強調箇所を含む下書きの保存とテス�
     await page.getByLabel('難易度で絞り込む').selectOption('');
     await page.getByRole('button',{name:'問題を追加'}).click();
     await page.getByLabel('目標',{exact:true}).fill('検証用の調査');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByText('このブラウザに下書きを保存しました。').waitFor();
     await page.getByRole('button',{name:'テストプレイ',exact:true}).click();
     assert.equal(await page.locator('#mission').innerText(),'検証用の調査');
