@@ -310,6 +310,16 @@ export function renderer(canvas,minimap) {
         pixel(x+1,wy,6,2,door?(game.arenaActive?'#f1a763':'#9e8866'):'#62677d');
       }
     }
+    if (game.flags.has('planned') && !game.finished && !game.arenaActive) {
+      const id=game.flags.has('aligned')?'gate':game.question.plan.destination;
+      const target=game.objects.find(o=>o.id===id);
+      if (target) {
+        const y=target.y-29+Math.sin(time*5)*2;
+        pixel(target.x-5,y,11,3,'#fff2b5');
+        pixel(target.x-3,y+3,7,2,'#fff2b5');
+        pixel(target.x-1,y+5,3,2,'#fff2b5');
+      }
+    }
     const near = game.nearest();
     const sequence = game.question.sequence?.order.slice(0,game.sequence) ?? [];
     const figures = [

@@ -11,7 +11,7 @@ const scope = '/reading-adventure-game/';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mime = { html:'text/html', js:'text/javascript', css:'text/css', json:'application/json',
   webmanifest:'application/manifest+json', png:'image/png' };
-let server, browser, base, kingdomUpdate, legacyWorker = false, disconnectIcon = false;
+let server, browser, base, kingdomUpdate, kingdomLegacyWorker, legacyWorker = false, disconnectIcon = false;
 
 before(async () => {
   server = createServer(async (request, response) => {
@@ -34,6 +34,9 @@ before(async () => {
       const content = legacyWorker && path === scope+'sw.js'
         ? `self.addEventListener('install', event => event.waitUntil(caches.open('reading-dungeon-'+self.registration.scope+'-v0.1.1')));
            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
+        : kingdomLegacyWorker && relative==='kingdom/sw.js'
+          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.2')));
+              self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomUpdate && relative==='kingdom/data/questions.json' && request.url.includes('refresh=1')
           ? kingdomUpdate : await readFile(file);
       response.writeHead(200, {
@@ -310,15 +313,15 @@ test('問題管理の追加・入力チェック・編集・複製・削除・�
     await page.getByRole('button',{name:'入力をチェック'}).click();
     await page.getByText(/問題ID、ステージ、難易度/).waitFor();
     await page.getByLabel('目標',{exact:true}).fill('テスト専用の目標');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByText('このブラウザに下書きを保存しました。').waitFor();
     await page.getByLabel('解説',{exact:true}).fill('編集済みの解説');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     assert.equal(await page.getByLabel('解説',{exact:true}).inputValue(),'編集済みの解説');
     const saved=await page.getByLabel('問題ID',{exact:true}).inputValue();
     await page.getByRole('button',{name:'複製',exact:true}).click();
     assert.notEqual(await page.getByLabel('問題ID',{exact:true}).inputValue(),saved);
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByRole('button',{name:'削除',exact:true}).click();
     await page.getByRole('button',{name:'削除を確定'}).click();
     await page.getByLabel('問題を選択').selectOption(saved);
@@ -416,16 +419,24 @@ test('七つの封印で証言を集めて判断し、旧版を保持したま�
     await page.getByRole('heading',{name:'水車番の証言'}).waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#choose-action').click();
+    assert.match(await page.locator('.answer-sources').innerText(),/歩いて別の場所へ/);
+    await page.keyboard.down('ArrowRight');
+    await delay(180);
+    await page.keyboard.up('ArrowRight');
+    assert.equal(await page.evaluate(atPixel,{axis:'x',goal:112,sense:1}),false);
     const wrong=page.getByRole('button',{name:'北門',exact:true});
     await wrong.click();
-    await page.getByText('もう一度「水車番の証言」を読もう。',{exact:true}).waitFor();
+    await page.getByText('もう一度、文章を読もう。',{exact:true}).waitFor();
     assert.equal(await page.locator('dialog mark').count(),0);
     await wrong.click();
     assert.match(await page.locator('dialog mark').innerText(),/下流/);
     await wrong.click();
     await page.getByText(/ヒント.*に注目しよう/).waitFor();
     await page.getByRole('button',{name:'下流の石段',exact:true}).click();
-    await page.getByText('下流の石段へ行き、調べよう。',{exact:true}).first().waitFor();
+    await page.getByRole('heading',{name:'正解',exact:true}).waitFor();
+    assert.match(await page.locator('#dialog-body').innerText(),/下流の石段/);
+    await page.getByRole('button',{name:'冒険に戻る',exact:true}).click();
+    await page.getByText('下流の石段へ行き、調べよう。',{exact:true}).waitFor();
     await move('ArrowLeft','x',64,-1);
     await move('ArrowUp','y',75,-1);
     await investigate();
@@ -440,6 +451,8 @@ test('七つの封印で証言を集めて判断し、旧版を保持したま�
     assert.deepEqual(backup.progress.cleared,[1]);
     assert.equal(backup.history[0].answersCorrect,1);
     assert.equal(backup.history[0].attempts,4);
+    assert.equal(backup.history[0].firstCorrect,false);
+    assert.ok(Number.isInteger(backup.history[0].answerMs) && backup.history[0].answerMs>=0);
     await page.getByLabel('復元するバックアップ').setInputFiles({name:'seven-seals-save.json',mimeType:'application/json',buffer:content});
     await page.getByRole('button',{name:'内容を確認'}).click();
     await page.getByRole('button',{name:'復元する'}).click();
@@ -458,14 +471,14 @@ test('七つの封印で証言を集めて判断し、旧版を保持したま�
   } finally {await context.close();}
 });
 
-test('七つの封印をスマートフォン幅でタッチ操作できる', {timeout:15000}, async()=>{
-  const context=await browser.newContext({hasTouch:true,isMobile:true,viewport:{width:390,height:760}});
+test('七つの封印をタブレットで操作し、狭い画面でも文章と選択肢を表示できる', {timeout:15000}, async()=>{
+  const context=await browser.newContext({hasTouch:true,isMobile:true,viewport:{width:820,height:1024}});
   try {
     const page=await context.newPage();
     await page.goto(new URL('./kingdom/',base).href);
     await page.locator('#start:enabled').waitFor();
     await page.getByRole('button',{name:'設定',exact:true}).tap();
-    await page.getByLabel('読解の難易度').selectOption('5');
+    await page.getByLabel('読解の難易度').selectOption('10');
     await page.getByRole('button',{name:'閉じる'}).tap();
     await page.locator('#start:enabled').tap();
     const cdp=await context.newCDPSession(page);
@@ -478,18 +491,21 @@ test('七つの封印をスマートフォン幅でタッチ操作できる', {t
       finally {await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
       await page.getByRole('button',{name:'調べる',exact:true}).tap();
     }
-    for (const [goal,title] of [[96,'水車番の証言'],[166,'道の地図']]) {
+    for (const [goal,title] of [[96,'水車番の証言'],[166,'現地の案内']]) {
       await rightTo(goal);
       await page.getByRole('heading',{name:title}).waitFor();
-      assert.ok(await page.locator('.reading').evaluate(e=>e.getBoundingClientRect().width<390 && parseFloat(getComputedStyle(e).fontSize)>=18));
+      assert.ok(await page.locator('.reading').evaluate(e=>e.getBoundingClientRect().width<innerWidth && parseFloat(getComputedStyle(e).fontSize)>=18));
       await page.getByRole('button',{name:'閉じる'}).tap();
     }
     await page.locator('#choose-action').tap();
     await page.getByRole('heading',{name:'行動を選ぶ'}).waitFor();
-    await page.getByRole('button',{name:'下流の石段',exact:true}).waitFor();
+    await page.getByRole('button',{name:/石段の岸で縄/}).waitFor();
     assert.equal(await page.locator('.plan-choices button').count(),4);
     const active=await page.evaluate(()=>JSON.parse(localStorage.getItem('seven-seals-v1:snapshot')).history.at(-1));
-    assert.equal(active.problem,'k1-l5-1');
+    assert.equal(active.problem,'r2-k1-l10-1');
+    assert.equal(await page.locator('.answer-sources .reading').count(),2);
+    await page.setViewportSize({width:390,height:760});
+    assert.ok(await page.locator('.answer-layout').evaluate(e=>e.scrollWidth<=e.clientWidth));
     assert.equal(active.attempts,0);
   } finally {await context.close();}
 });
@@ -525,18 +541,79 @@ test('新版の問題管理で強調箇所を含む下書きの保存とテス�
     const page=await context.newPage();
     await page.goto(new URL('./kingdom/',base).href);
     await page.locator('#start:enabled').waitFor();
+    await page.evaluate(()=>localStorage.setItem('seven-seals-v1:question-drafts-reading',JSON.stringify([{id:'old-draft'}])));
     await page.getByRole('button',{name:'問題管理'}).click();
+    await page.getByLabel('難易度で絞り込む').selectOption('10');
+    assert.equal(await page.getByLabel('問題を選択').locator('option').count(),13);
+    await page.getByText('ミッション・難易度別の登録数',{exact:true}).click();
+    await page.getByText(/水車小屋の足跡.*Lv\.10 2問/).waitFor();
+    await page.getByLabel('難易度で絞り込む').selectOption('');
     await page.getByRole('button',{name:'問題を追加'}).click();
     await page.getByLabel('目標',{exact:true}).fill('検証用の調査');
-    await page.getByRole('button',{name:'下書きを保存'}).click();
+    await page.getByRole('button',{name:'下書きを保存',exact:true}).click();
     await page.getByText('このブラウザに下書きを保存しました。').waitFor();
     await page.getByRole('button',{name:'テストプレイ',exact:true}).click();
     assert.equal(await page.locator('#mission').innerText(),'検証用の調査');
     await page.getByRole('button',{name:'テストプレイ終了'}).click();
+    const [legacy]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'旧形式の下書きを保存用に書き出す'}).click()]);
+    assert.deepEqual(JSON.parse(await readFile(await legacy.path(),'utf8')),[{id:'old-draft'}]);
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'JSONを書き出す'}).click()]);
     const file=JSON.parse(await readFile(await download.path(),'utf8'));
-    assert.equal(file.length,61);
+    assert.equal(file.length,121);
     assert.ok(file.find(q=>q.mission==='検証用の調査').plan.highlights.length===1);
+    const [csv]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Excel用CSVを書き出す'}).click()]);
+    await page.getByLabel('JSON・CSVを読み込む').setInputFiles(await csv.path().then(async path=>({
+      name:'questions.csv',mimeType:'text/csv',buffer:await readFile(path),
+    })));
+    await page.getByRole('button',{name:'下書きを読み込み内容で置換'}).click();
+    await page.getByText('読み込んだ問題を下書きに保存しました。').waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('seven-seals-v1:snapshot')),null);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('seven-seals-v1:question-drafts-reading'))),[{id:'old-draft'}]);
+  } finally {await context.close();}
+});
+
+test('七つの封印のキャッシュを更新し、旧版側のキャッシュを維持する', {timeout:20000}, async()=>{
+  const context=await browser.newContext();
+  kingdomLegacyWorker=true;
+  try {
+    const url=new URL('./kingdom/',base).href;
+    const oldCache='seven-seals-'+url+'-v1.0.0-dev.2';
+    const previousGame='reading-dungeon-'+base+'-v0.2.0';
+    const page=await context.newPage();
+    await page.goto(url);
+    await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+    assert.ok(await page.evaluate(name=>caches.has(name),oldCache));
+    await page.evaluate(name=>caches.open(name).then(()=>{}),previousGame);
+    kingdomLegacyWorker=false;
+    await page.evaluate(async()=> (await navigator.serviceWorker.getRegistration()).update());
+    await waitUntil(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)));
+    const probe=await context.newPage();
+    await probe.goto(new URL('/ready',base).href);
+    await page.close();
+    await waitUntil(()=>probe.evaluate(async ({url,oldCache})=>{
+      const registration=await navigator.serviceWorker.getRegistration(url);
+      return registration?.active?.state==='activated' && !registration.waiting && !(await caches.has(oldCache));
+    },{url,oldCache}));
+    assert.ok(await probe.evaluate(name=>caches.has(name),previousGame));
+    await probe.close();
+    await context.setOffline(true);
+    const offline=await context.newPage();
+    await offline.goto(url);
+    await offline.locator('#start:enabled').waitFor();
+  } finally {kingdomLegacyWorker=false;await context.close();}
+});
+
+test('七つの封印で未取得の資料の場所を案内する', {timeout:12000}, async()=>{
+  const context=await browser.newContext();
+  try {
+    const page=await context.newPage();
+    await page.goto(new URL('./kingdom/',base).href);
+    await page.locator('#start:enabled').click();
+    await page.keyboard.down('ArrowRight');
+    try {await page.waitForFunction(atPixel,{axis:'x',goal:268,sense:1},{timeout:5000});}
+    finally {await page.keyboard.up('ArrowRight');}
+    await page.keyboard.press('KeyE');
+    await page.getByText('水車番の証言 — 出発地点の右',{exact:true}).waitFor();
+    assert.equal(await page.locator('.plan-choices button').count(),0);
   } finally {await context.close();}
 });

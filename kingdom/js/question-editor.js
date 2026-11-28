@@ -1,3 +1,4 @@
+import { readingLevels } from './campaign.js';
 import { importQuestions, questionsCsv, validateBank, validateQuestion } from './question-data.js';
 
 function node(tag,text,attrs={}) {
@@ -16,7 +17,7 @@ function download(content,name,type) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export function questionEditor(container,{bank,published,stages,save,preview,draft}) {
+export function questionEditor(container,{bank,published,stages,save,preview,draft,legacyDrafts}) {
   let selected=draft?.question ?? bank[0];
   let originalId=draft ? draft.originalId : selected.id;
   let incoming;
@@ -28,6 +29,12 @@ export function questionEditor(container,{bank,published,stages,save,preview,dra
   const operations=node('div',undefined,{className:'actions'});
   const transfer=node('div',undefined,{className:'actions'});
   const picker=node('select');
+  const coverage=node('details');
+  const filter=select(controls,'難易度で絞り込む',[['','すべて'],...readingLevels.map(i=>[i,'Lv.'+i])],'');
+  filter.addEventListener('change',()=>{
+    rebuildPicker();
+    picker.value=originalId ?? '';
+  });
   function button(region,label,run) {
     const control=node('button',label,{type:'button'});
     control.addEventListener('click',run);
@@ -80,8 +87,13 @@ export function questionEditor(container,{bank,published,stages,save,preview,dra
   }
   function rebuildPicker() {
     picker.replaceChildren(node('option','未保存の問題',{value:''}));
-    for (const q of bank) {
+    for (const q of bank.filter(q=>!filter.value || q.difficulty===Number(filter.value))) {
       picker.append(node('option','MISSION '+q.stageId+' / Lv.'+q.difficulty+' / '+q.id,{value:q.id}));
+    }
+    coverage.replaceChildren(node('summary','ミッション・難易度別の登録数'));
+    for (const stage of stages) {
+      const counts=readingLevels.map(level=>'Lv.'+level+' '+bank.filter(q=>q.stageId===stage.id && q.difficulty===level).length+'問');
+      coverage.append(node('p',stage.name+'　'+counts.join('、')));
     }
   }
   label(controls,'問題を選択',picker);
@@ -110,7 +122,7 @@ export function questionEditor(container,{bank,published,stages,save,preview,dra
     form.append(basic);
     const id=input(basic,'問題ID',selected.id);
     const stage=select(basic,'ステージ',stages.map(s=>[s.id,'第'+s.chapter+'章｜'+s.name]),selected.stageId);
-    const level=select(basic,'難易度',[1,2,3,4,5].map(i=>[i,'Lv.'+i]),selected.difficulty);
+    const level=select(basic,'難易度',readingLevels.map(i=>[i,'Lv.'+i]),selected.difficulty);
     const type=input(basic,'問題分類',selected.type);
     const mission=input(form,'目標',selected.mission);
     const prompt=input(form,'質問',selected.plan.prompt);
@@ -232,8 +244,10 @@ export function questionEditor(container,{bank,published,stages,save,preview,dra
   });
   button(transfer,'JSONを書き出す',()=>download(JSON.stringify(bank,null,2)+'\n','questions.json','application/json'));
   button(transfer,'Excel用CSVを書き出す',()=>download(questionsCsv(bank),'questions.csv','text/csv;charset=utf-8'));
+  if (legacyDrafts) button(transfer,'旧形式の下書きを保存用に書き出す',()=>
+    download(JSON.stringify(legacyDrafts,null,2),'seven-seals-legacy-questions.json','application/json'));
   root.append(node('p','下書きはこのブラウザに保存されます。全端末に配布するには、JSONを書き出して公開用の kingdom/data/questions.json を更新してください。'),
-    controls,form,operations,status,transfer);
+    controls,coverage,form,operations,status,transfer);
   container.append(root);
   rebuildPicker();
   selectQuestion(selected,originalId);

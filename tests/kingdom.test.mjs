@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Game } from '../kingdom/js/game.js';
 import { spells } from '../kingdom/js/combat.js';
 import { initial, newRecord, historyCsv } from '../kingdom/js/storage.js';
-import { backupFormat, battleGuide, chooseVariant, discovery, readBackup, selectRoute, routeClosing } from '../kingdom/js/campaign.js';
+import { backupFormat, battleGuide, readingLevels, chooseVariant, discovery, readBackup, selectRoute, routeClosing } from '../kingdom/js/campaign.js';
 import { importQuestions, questionsCsv, validateBank, validateQuestion } from '../kingdom/js/question-data.js';
 
 const read=name=>JSON.parse(readFileSync(new URL('../kingdom/data/'+name+'.json',import.meta.url)));
@@ -112,10 +112,10 @@ test('誤答3回後も増援・ロックが発生せず、同じ問題を正答�
   assert.equal(events.wins,1);
 });
 
-test('設定に一致する問題を全5レベルで出し、同じレベルの再挑戦では別問題になる',()=>{
+test('設定に一致する問題を全10レベルで出し、同じレベルの再挑戦では別問題になる',()=>{
   const progress=initial();
   assert.equal(progress.settings.reading,3);
-  for (const level of [1,2,3,4,5]) {
+  for (const level of readingLevels) {
     progress.settings.reading=level;
     for (const {id} of stages) {
       const a=chooseVariant(questions,id,progress);
@@ -154,7 +154,7 @@ test('公開データの到達可能性とJSON・CSV往復、無効な強調箇�
 });
 
 test('新版の閉鎖扉は強攻撃と氷を遮り、同じ距離の広間内では凍結後に攻撃できる',()=>{
-  const {game}=make(questions.find(q=>q.id==='k2-l3-1'));
+  const {game}=make(questions.find(q=>q.id==='r2-k2-l3-1'));
   prepare(game);
   operate(game,game.question.plan.destination);
   operate(game,'gate');
@@ -179,27 +179,51 @@ test('新版の閉鎖扉は強攻撃と氷を遮り、同じ距離の広間内�
   assert.ok(boss.hp<hp);
 });
 
-test('60問の正解一覧と資料数・選択肢・文の長さを照合する',()=>{
-  const reviewed=[
-    ['下流の石段','水車小屋','北門','南の広場','下流の石段','水車小屋','南の広場','北門','下流の石段','水車小屋'],
-    ['星の印','月の印','花の印','鳥の印','月の印','花の印','鳥の印','星の印','花の印','月の印'],
-    ['港の荷物箱','橋番の小屋','村の倉','広場の机','広場の机','港の荷物箱','橋番の小屋','村の倉','村の倉','橋番の小屋'],
-    ['赤のレバー','青のレバー','黄のレバー','白のレバー','青のレバー','黄のレバー','白のレバー','赤のレバー','黄のレバー','白のレバー'],
-    ['青い灯','銀の灯','赤い灯','黄色い灯','銀の灯','赤い灯','黄色い灯','青い灯','青い灯','銀の灯'],
-    ['根の印','石の印','葉の印','雲の印','石の印','葉の印','雲の印','根の印','葉の印','雲の印'],
+test('全120問の難易度、正解、目的地、資料数と文字数を照合する',()=>{
+  // Each pair indexes the two destinations reviewed against its passage.
+  const reviewedDestinations=[
+    '01230132010123123101',
+    '01231230230213022103',
+    '01233012212120120321',
+    '01231230231330132032',
+    '01231230011201011001',
+    '01231230232302232323',
   ];
-  assert.equal(questions.length,60);
+  const ranges=[[80,120],[100,130],[110,150],[130,170],[150,190],[150,200],[150,210],[150,220],[170,230],[200,260]];
+  assert.equal(questions.length,120);
+  assert.equal(new Set(questions.map(q=>q.id)).size,120);
+  for (const {id} of stages) for (const level of readingLevels) {
+    assert.equal(questions.filter(q=>q.stageId===id && q.difficulty===level).length,2);
+  }
+  const distinct=new Set();
   for (const q of questions) {
     const variant=Number(q.id.at(-1));
-    const answer=reviewed[q.stageId-1][(q.difficulty-1)*2+variant-1];
-    assert.equal(q.plan.options.find(o=>o.correct).text,answer,q.id);
-    assert.equal(q.objects.find(o=>o.id===q.plan.destination).name,answer,q.id);
+    const answer=reviewedDestinations[q.stageId-1][(q.difficulty-1)*2+variant-1];
+    assert.equal(q.plan.destination,'place'+answer,q.id);
+    assert.equal(q.plan.options.filter(o=>o.correct).length,1,q.id);
     const sources=q.objects.filter(o=>o.text);
-    assert.equal(sources.length,q.difficulty<=3?1:2,q.id);
-    assert.ok(sources.every(o=>[...o.text].length<=100),q.id);
+    assert.equal(sources.length,q.difficulty===10?2:1,q.id);
+    const text=sources.map(o=>o.text).join('');
+    const [min,max]=ranges[q.difficulty-1];
+    assert.ok([...text].length>=min && [...text].length<=max,q.id);
+    distinct.add(text);
     assert.ok(q.plan.options.length>=3 && q.plan.options.length<=4,q.id);
     const guides=battleGuide(q);
     assert.equal(guides.length,q.stageId%2?0:1);
     if (guides.length) assert.equal(guides[0].steps.length,3);
   }
+  assert.equal(distinct.size,120);
+});
+
+test('改訂前の履歴と、初回回答時間を記録したLv.10のバックアップを復元できる',()=>{
+  const progress=initial();
+  progress.settings.reading=10;
+  const old=newRecord(questions[0]);
+  delete old.firstCorrect;
+  delete old.answerMs;
+  const recent={...newRecord(questions.find(q=>q.difficulty===10)),attempts:2,answersCorrect:1,firstCorrect:false,answerMs:2310};
+  const value={format:backupFormat,progress,history:[old,recent]};
+  assert.deepEqual(readBackup(value,6),{progress,history:[old,recent]});
+  assert.match(historyCsv([old,recent]),/初回回答秒/);
+  assert.match(historyCsv([old,recent]),/"2.31"/);
 });

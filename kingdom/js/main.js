@@ -3,7 +3,7 @@ import { music } from './music.js';
 import { renderer } from './render.js';
 import { initial, storage, newRecord, historyCsv } from './storage.js';
 import { input } from './input.js';
-import { backupFormat, battleGuide, chapters, chooseVariant, discovery, readBackup, routeClosing, selectRoute } from './campaign.js';
+import { backupFormat, battleGuide, chapters, chooseVariant, discovery, readBackup, readingLevels, routeClosing, selectRoute } from './campaign.js';
 import { validateBank } from './question-data.js';
 import { questionEditor } from './question-editor.js';
 
@@ -14,7 +14,7 @@ const draw = renderer($('#world'),$('#minimap'));
 music($('#music'));
 const touchDevice = matchMedia('(any-pointer: coarse)');
 let stages, questions, game, record, panel, reading, toastTimer, audio;
-let editorBank, previewSession;
+let editorBank, previewSession, answerSince;
 const store = storage(() => toast('ブラウザの保存を利用できません。'));
 const snapshot=store.read('snapshot',{progress:initial(),history:[]});
 let save=snapshot.progress, records=snapshot.history;
@@ -72,10 +72,17 @@ function stopReading() {
   reading = undefined;
   writeHistory();
 }
+function stopAnswerClock() {
+  if (answerSince===undefined) return;
+  game.answerElapsed=(game.answerElapsed ?? 0)+performance.now()-answerSince;
+  answerSince=undefined;
+}
 function open(name,title) {
+  stopAnswerClock();
   stopReading();
   controls.clear();
   panel = name;
+  modal.dataset.view=name;
   $('#dialog-title').textContent = title;
   $('#close').hidden = name === 'defeat';
   body.replaceChildren();
@@ -83,6 +90,7 @@ function open(name,title) {
   modal.scrollTop = 0;
 }
 function close() {
+  stopAnswerClock();
   stopReading();
   panel = undefined;
   modal.close();
@@ -93,7 +101,13 @@ modal.addEventListener('cancel',event => {
   event.preventDefault();
   if (panel !== 'defeat') close();
 });
-window.addEventListener('pagehide',()=>{ stopReading(); writeHistory(); });
+window.addEventListener('pagehide',()=>{ stopAnswerClock(); stopReading(); writeHistory(); });
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden) stopAnswerClock();
+  else if (modal.open && panel==='plan' && !record?.attempts && body.querySelector('.answer-layout')) {
+    answerSince=performance.now();
+  }
+});
 
 function applySettings() {
   document.documentElement.style.setProperty('--reading-size',save.settings.text+'px');
@@ -199,6 +213,7 @@ function launchGame(stage,problem) {
       writeHistory();
     },
     answer(correct) {
+      if (!record.attempts) record.firstCorrect=correct;
       record.attempts++;
       record.answersCorrect+=Number(correct);
       writeHistory();
@@ -210,11 +225,12 @@ function launchGame(stage,problem) {
 function showEditor(draft) {
   if (!questions || previewSession) return;
   open('editor','保護者向け　問題管理');
-  editorBank ??= store.read('question-drafts-reading',questions);
+  editorBank ??= store.read('question-drafts-ten-levels',questions);
   questionEditor(body,{
     bank:editorBank,published:questions,stages,draft,
+    legacyDrafts:store.read('question-drafts-reading',null) ?? store.read('question-drafts-v2',null),
     save(next) {
-      if (!store.write('question-drafts-reading',next)) return false;
+      if (!store.write('question-drafts-ten-levels',next)) return false;
       editorBank=next;
       return true;
     },
@@ -248,6 +264,7 @@ function wrong(message) {
   writeHistory();
 }
 const readingGlossary = {
+  木札:'きふだ', 車輪:'しゃりん', 予備:'よび', 手順:'てじゅん', 荷車:'にぐるま', 修理:'しゅうり', 段差:'だんさ',
   水車小屋:'すいしゃごや', 下流:'かりゅう', 石段:'いしだん', 避難:'ひなん', 岩室:'いわむろ', 税関:'ぜいかん', 封印:'ふういん', 命令書:'めいれいしょ', 広間:'ひろま', 霧:'きり', 灯:'あかり', 覆:'おお',
   古代遺跡:'こだいいせき', 遺跡:'いせき', 洞窟:'どうくつ', 魔物:'まもの',
   冒険者:'ぼうけんしゃ', 台座:'だいざ', 扉:'とびら', 燃料:'ねんりょう',
@@ -255,7 +272,7 @@ const readingGlossary = {
 };
 const readingTerm = new RegExp('('+Object.keys(readingGlossary).join('|')+')','g');
 
-function passage(text,highlight) {
+function passage(text,highlight,container=body) {
   const line=el('p',undefined,'reading');
   function rubyText(parent,value) {
     for (const segment of value.split(readingTerm)) {
@@ -276,7 +293,7 @@ function passage(text,highlight) {
     line.append(mark);
     rubyText(line,text.slice(match+highlight.length));
   }
-  body.append(line);
+  container.append(line);
 }
 
 function read(note, reread = false, fromJournal = false) {
@@ -307,30 +324,44 @@ function showPlan() {
   }
   const missing=notes.filter(note=>!game.notes.has(note.id));
   if (missing.length) {
-    paragraph(missing.map(note=>note.name).join('と')+'を先に読もう。');
+    paragraph(game.stage.place+'で、先に次の資料を読もう。');
+    for (const note of missing) {
+      const [x,y]=game.stage.start;
+      const horizontal=note.x>x+15?'右':note.x<x-15?'左':'';
+      const vertical=note.y>y+10?'下':note.y<y-10?'上':'';
+      const location=horizontal||vertical ? '出発地点の'+horizontal+vertical : '出発地点の近く';
+      paragraph(note.name+' — '+location);
+    }
     return;
   }
   const failures=game.planAttempts;
-  if (failures===1) paragraph('もう一度「'+notes.map(note=>note.name).join('」「')+'」を読もう。');
-  if (failures>=2) {
-    paragraph('色のついた文に注目しよう。');
-    for (const note of notes) {
-      body.append(el('h3',note.name));
-      passage(note.text,plan.highlights.find(h=>h.source===note.id)?.quote);
-    }
+  const layout=el('div',undefined,'answer-layout');
+  const sources=el('section',undefined,'answer-sources');
+  sources.setAttribute('aria-label','回答に必要な文章');
+  for (const note of notes) {
+    sources.append(el('h3',note.name));
+    passage(note.text,failures>=2?plan.highlights.find(h=>h.source===note.id)?.quote:undefined,sources);
   }
-  if (failures>=3) paragraph('ヒント　'+hints[0],'clue');
-  paragraph(plan.prompt,'prompt');
+  const response=el('section',undefined,'answer-response');
+  response.setAttribute('aria-label','質問と選択肢');
+  response.append(el('h3',plan.prompt,'prompt'));
+  if (failures===1) response.append(el('p','もう一度、文章を読もう。','clue'));
+  if (failures===2) response.append(el('p','色のついた文に注目しよう。','clue'));
+  if (failures>=3) response.append(el('p','ヒント　'+hints[0],'clue'));
   const choices=el('div',undefined,'rows plan-choices');
   plan.options.forEach((option,index)=>{
     const button=el('button',option.text);
     button.type='button';
     button.addEventListener('click',()=>{
+      stopAnswerClock();
+      if (!record.attempts) record.answerMs=Math.round(game.answerElapsed ?? 0);
       game.propose(index);
       if (game.flags.has('planned')) {
-        close();
         updateObjective();
-        toast($('#objective-text').textContent);
+        open('answer-result','正解');
+        passage(game.question.explanation);
+        paragraph('次の目標　'+$('#objective-text').textContent,'clue');
+        buttons(['冒険に戻る',close,true]);
       } else {
         if (game.planAttempts===2 || game.planAttempts===3) {
           record.hints++;
@@ -341,8 +372,10 @@ function showPlan() {
     });
     choices.append(button);
   });
-  body.append(choices);
-  buttons(...notes.map(note=>[note.name+'を読み直す',()=>read(note,true)]));
+  response.append(choices);
+  layout.append(sources,response);
+  body.append(layout);
+  if (!record.attempts) answerSince=performance.now();
 }
 
 function journal() {
@@ -500,7 +533,7 @@ function settings() {
   open('settings','設定');
   const form = el('div',undefined,'settings');
   const fields = [
-    ['reading','読解の難易度',[1,2,3,4,5].map(n=>[n,'Lv.'+n])],
+    ['reading','読解の難易度',readingLevels.map(n=>[n,'Lv.'+n])],
     ['combat','戦闘の難易度',[['easy','やさしい'],['normal','ふつう'],['hard','むずかしい']]],
     ['text','文章の文字サイズ',[18,20,22,24,26].map(n=>[n,n+' px'])],
     ['touch','タッチ操作',[['auto','自動'],['on','表示'],['off','非表示']]],
@@ -584,6 +617,8 @@ function historyPanel() {
   const success = r=>r.firstSuccess;
   paragraph(`プレイ ${records.length} 回　・　初回成功率 ${rate(records,success)}　・　ヒント使用率 ${rate(records,r=>r.hints>0)}`);
   const revised=records.filter(r=>Number.isInteger(r.answersCorrect));
+  const first=revised.filter(r=>typeof r.firstCorrect==='boolean');
+  paragraph('回答の初回正解率 '+rate(first,r=>r.firstCorrect));
   const answers=revised.reduce((n,r)=>n+r.attempts,0);
   const correct=revised.reduce((n,r)=>n+r.answersCorrect,0);
   const retries=records.reduce((n,r)=>n+r.retry,0);
@@ -594,7 +629,7 @@ function historyPanel() {
   const dimensions = [
     ['問題の種類',[...new Set(records.map(r=>r.type))].sort(),(r,k)=>r.type===k],
     ['問題ID',[...new Set(records.map(r=>r.problem))].sort(),(r,k)=>r.problem===k],
-    ['読解レベル',[1,2,3,4,5],(r,k)=>r.difficulty===k],
+    ['読解レベル',readingLevels,(r,k)=>r.difficulty===k],
   ];
   for (const [title,labels,match] of dimensions) {
     table([title,'挑戦数','クリア率','初回成功率'],labels.map(label=>{
@@ -603,9 +638,10 @@ function historyPanel() {
     }));
   }
   body.append(el('h3','プレイ履歴'));
-  table(['日時','問題','結果','誤答','ヒント','再表示','読書秒','戦闘失敗'],records.slice().reverse().map(r=>[
-    new Date(r.date).toLocaleString('ja-JP'),r.problem,r.firstSuccess?'初回成功':r.cleared?'クリア':'未クリア',
-    r.mistakes.length?r.mistakes.join(' / '):'0',r.hints,r.rereads,(r.readingMs/1000).toFixed(1),r.defeats,
+  table(['日時','ミッション','問題','難易度','回答','結果','誤答','ヒント','初回回答秒','戦闘失敗'],records.slice().reverse().map(r=>[
+    new Date(r.date).toLocaleString('ja-JP'),stages?.find(s=>s.id===r.stage)?.name ?? r.stage,r.problem,'Lv.'+r.difficulty,
+    r.firstCorrect===true?'初回正解':r.answersCorrect?'正解':r.answersCorrect===undefined?'旧形式':r.attempts?'誤答':'未回答',r.cleared?'クリア':'未クリア',
+    r.mistakes.length?r.mistakes.join(' / '):'0',r.hints,r.answerMs==null?'—':(r.answerMs/1000).toFixed(1),r.defeats,
   ]));
   buttons(['CSV出力',()=>{
     const url = URL.createObjectURL(new Blob([historyCsv(records)],{type:'text/csv;charset=utf-8'}));
@@ -673,16 +709,16 @@ try {
     if (!response.ok) throw new Error(name);
     return response.json();
   }));
-  const last=store.read('published-simple-questions',null);
+  const last=store.read('published-ten-levels',null);
   if (last && !validateBank(last,stages).length) questions=last;
   if (navigator.onLine) {
     try {
-      const update=await fetch('./data/questions.json?refresh=1&reading=2',{cache:'no-cache',signal:AbortSignal.timeout(2400)});
+      const update=await fetch('./data/questions.json?refresh=1&reading=3',{cache:'no-cache',signal:AbortSignal.timeout(2400)});
       if (update.ok) {
         const received=await update.json();
         if (!validateBank(received,stages).length) {
           questions=received;
-          if (JSON.stringify(last)!==JSON.stringify(received)) store.write('published-simple-questions',received);
+          if (JSON.stringify(last)!==JSON.stringify(received)) store.write('published-ten-levels',received);
         }
       }
     } catch {
