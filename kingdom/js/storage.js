@@ -2,7 +2,7 @@ const prefix = 'seven-seals-v1:';
 export const initial = () => ({
   level: 1, xp: 0, gold: 0, weapon: 0, armor: 0, charm:false, inventory: { 回復薬: 3 },
   unlocked: 1, cleared: [], variants: {}, archive: {}, route:null,
-  settings: { reading: 3, combat: 'normal', text: 20, touch: 'auto', sound: true },
+  settings: { reading: 1, combat: 'normal', text: 20, touch: 'auto', sound: true },
 });
 
 export function storage(notify) {

@@ -35,7 +35,7 @@ before(async () => {
         ? `self.addEventListener('install', event => event.waitUntil(caches.open('reading-dungeon-'+self.registration.scope+'-v0.1.1')));
            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomLegacyWorker && relative==='kingdom/sw.js'
-          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.4')));
+          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.5')));
               self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomUpdate && relative==='kingdom/data/questions.json' && request.url.includes('refresh=1')
           ? kingdomUpdate : await readFile(file);
@@ -419,7 +419,7 @@ test('七つの封印で証言を集めて判断し、旧版を保持したま�
     await page.getByRole('heading',{name:'水車番の証言'}).waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#choose-action').click();
-    assert.match(await page.locator('.answer-sources').innerText(),/歩いて別の場所へ/);
+    assert.match(await page.locator('.answer-sources').innerText(),/石段.*休んでいます/);
     await page.keyboard.down('ArrowRight');
     await delay(180);
     await page.keyboard.up('ArrowRight');
@@ -449,6 +449,8 @@ test('七つの封印で証言を集めて判断し、旧版を保持したま�
     const content=await readFile(await download.path());
     const backup=JSON.parse(content);
     assert.deepEqual(backup.progress.cleared,[1]);
+    assert.equal(backup.progress.settings.reading,1);
+    assert.equal(backup.history[0].problem,'r3-k1-l1-1');
     assert.equal(backup.history[0].answersCorrect,1);
     assert.equal(backup.history[0].attempts,4);
     assert.equal(backup.history[0].firstCorrect,false);
@@ -480,6 +482,8 @@ test('七つの封印をタブレットで操作し、狭い画面でも文章�
     await page.getByRole('button',{name:'設定',exact:true}).tap();
     await page.getByLabel('読解の難易度').selectOption('10');
     await page.getByRole('button',{name:'閉じる'}).tap();
+    await page.reload();
+    await page.locator('#start:enabled').waitFor();
     await page.locator('#start:enabled').tap();
     const cdp=await context.newCDPSession(page);
     async function rightTo(goal) {
@@ -577,7 +581,7 @@ test('七つの封印のキャッシュを更新し、旧版側のキャッシ�
   kingdomLegacyWorker=true;
   try {
     const url=new URL('./kingdom/',base).href;
-    const oldCache='seven-seals-'+url+'-v1.0.0-dev.4';
+    const oldCache='seven-seals-'+url+'-v1.0.0-dev.5';
     const previousGame='reading-dungeon-'+base+'-v0.2.0';
     const page=await context.newPage();
     await page.goto(url);

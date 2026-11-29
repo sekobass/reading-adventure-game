@@ -779,16 +779,16 @@ try {
     if (!response.ok) throw new Error(name);
     return response.json();
   }));
-  const last=store.read('published-ten-levels',null);
+  const last=store.read('published-easier-reading',null);
   if (last && !validateBank(last,stages).length) questions=last;
   if (navigator.onLine) {
     try {
-      const update=await fetch('./data/questions.json?refresh=1&reading=3',{cache:'no-cache',signal:AbortSignal.timeout(2400)});
+      const update=await fetch('./data/questions.json?refresh=1&reading=4',{cache:'no-cache',signal:AbortSignal.timeout(2400)});
       if (update.ok) {
         const received=await update.json();
         if (!validateBank(received,stages).length) {
           questions=received;
-          if (JSON.stringify(last)!==JSON.stringify(received)) store.write('published-ten-levels',received);
+          if (JSON.stringify(last)!==JSON.stringify(received)) store.write('published-easier-reading',received);
         }
       }
     } catch {
