@@ -22,7 +22,7 @@ export function music(button) {
     oscillator.start(time);
     oscillator.stop(time+.67);
   }
-  button.addEventListener('click',async()=>{
+  async function toggle() {
     if (timer) return stop();
     if (!window.AudioContext) return;
     try {
@@ -34,6 +34,8 @@ export function music(button) {
       play();
       timer=setInterval(play,490);
     } catch { stop(); }
-  });
+  }
+  button.addEventListener('click',toggle);
   document.addEventListener('visibilitychange',()=>{if (document.hidden) stop();});
+  return toggle;
 }

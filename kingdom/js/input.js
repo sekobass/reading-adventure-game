@@ -29,6 +29,8 @@ export function input({ playable, action }) {
   }
 
   window.addEventListener('blur',clear);
+  if (screen.orientation?.addEventListener) screen.orientation.addEventListener('change',clear);
+  else window.addEventListener('orientationchange',clear);
   document.addEventListener('visibilitychange',clear);
   window.addEventListener('keydown', event => {
     if (!playable() || event.altKey || event.ctrlKey || event.metaKey) return;
