@@ -12,7 +12,13 @@ const $ = selector => document.querySelector(selector);
 const modal = $('#modal');
 const body = $('#dialog-body');
 const draw = renderer($('#world'),$('#minimap'));
-music($('#music'));
+const toggleMusic=music($('#music'));
+const slotLabels=['炎魔法','氷魔法','回復薬','雷魔法'];
+const playfield=$('.playfield');
+if (window.ResizeObserver) new ResizeObserver(([{contentRect:{width,height}}])=>{
+  const canvas=$('#world');
+  playfield.style.setProperty('--map-width',Math.min(width,height*canvas.width/canvas.height)+'px');
+}).observe(playfield);
 const touchDevice = matchMedia('(any-pointer: coarse)');
 let stages, questions, game, record, panel, reading, toastTimer, audio;
 let editorBank, previewSession, answerSince;
@@ -163,6 +169,8 @@ function updateHUD() {
   const stats = `Lv.${save.level}　HP ${p.hp}/${maxHP(save)}　MP ${Math.floor(p.mp)}/${maxMP(save)}　気力 ${Math.floor(p.stamina)}`;
   const cooldown = p.cast > 0 ? '　魔法準備中' : '';
   if ($('#stats').textContent !== stats + cooldown) $('#stats').textContent = stats + cooldown;
+  const slotLabel=slotLabels[game.slot];
+  if ($('#touch-slot').textContent!==slotLabel) $('#touch-slot').textContent=slotLabel;
   document.querySelectorAll('[data-slot]').forEach(button => {
     const active = +button.dataset.slot === game.slot;
     button.classList.toggle('active',active);
@@ -470,12 +478,53 @@ function showClearResult() {
   }
   $('#dialog-title').focus();
 }
+function spellMenu() {
+  open('spells','魔法・道具');
+  const slots=el('div',undefined,'rows');
+  slotLabels.forEach((label,index)=>{
+    const button=el('button',label);
+    button.setAttribute('aria-pressed',String(game.slot===index));
+    button.addEventListener('click',()=>{
+      game.slot=index;
+      close();
+    });
+    slots.append(button);
+  });
+  body.append(slots);
+  buttons(['メニューへ戻る',pause]);
+}
+function minimapMenu() {
+  open('map','周辺地図');
+  const image=el('canvas');
+  const map=$('#minimap');
+  image.width=map.width;
+  image.height=map.height;
+  image.className='menu-map';
+  image.setAttribute('aria-label',map.getAttribute('aria-label'));
+  image.getContext('2d').drawImage(map,0,0);
+  body.append(image);
+  buttons(['メニューへ戻る',pause]);
+}
 function pause() {
   if (!game) return;
-  open('pause','一時停止');
-  buttons(['冒険にもどる',close,true],['ステージ選択',stageMenu],['所持品・装備',bag],['設定',settings],['タイトルに戻る',()=>{
+  open('pause','冒険メニュー');
+  buttons(['冒険にもどる',close,true],['魔法・道具',spellMenu],['所持品・装備',bag],
+    ['冒険の記録',journal],['周辺地図',minimapMenu],['設定',settings]);
+  const bgm=el('button',$('#music').textContent);
+  bgm.setAttribute('aria-pressed',$('#music').getAttribute('aria-pressed'));
+  bgm.addEventListener('click',async()=>{
+    await toggleMusic();
+    bgm.textContent=$('#music').textContent;
+    bgm.setAttribute('aria-pressed',$('#music').getAttribute('aria-pressed'));
+  });
+  const more=el('div',undefined,'actions');
+  more.append(bgm);
+  body.append(more);
+  if (previewSession) buttons(['テストプレイ終了',endPreview]);
+  if (game.finished) buttons(['クリア結果',showClearResult]);
+  buttons(['ステージ選択',stageMenu],['もう一度挑戦',()=>start(game.stage.id,true)],['タイトルに戻る',()=>{
     close();
-    game = undefined;
+    game=undefined;
     syncScreen();
   }]);
 }

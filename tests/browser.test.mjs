@@ -35,7 +35,7 @@ before(async () => {
         ? `self.addEventListener('install', event => event.waitUntil(caches.open('reading-dungeon-'+self.registration.scope+'-v0.1.1')));
            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomLegacyWorker && relative==='kingdom/sw.js'
-          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.3')));
+          ? `self.addEventListener('install', event => event.waitUntil(caches.open('seven-seals-'+self.registration.scope+'-v1.0.0-dev.4')));
               self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`
         : kingdomUpdate && relative==='kingdom/data/questions.json' && request.url.includes('refresh=1')
           ? kingdomUpdate : await readFile(file);
@@ -577,7 +577,7 @@ test('七つの封印のキャッシュを更新し、旧版側のキャッシ�
   kingdomLegacyWorker=true;
   try {
     const url=new URL('./kingdom/',base).href;
-    const oldCache='seven-seals-'+url+'-v1.0.0-dev.3';
+    const oldCache='seven-seals-'+url+'-v1.0.0-dev.4';
     const previousGame='reading-dungeon-'+base+'-v0.2.0';
     const page=await context.newPage();
     await page.goto(url);
@@ -658,6 +658,11 @@ for (const stage of [2,4,6]) for (const touch of [false,true]) {
       });
       const guide=page.getByRole('region',{name:'ボス戦の案内'});
       await guide.getByText(/形態 3/).waitFor();
+      if (touch) {
+        const map=await page.locator('#world').boundingBox();
+        assert.ok(Math.abs(map.width/map.height-5/3)<.01);
+        assert.ok(map.width>1000 && map.y+map.height<=768.5);
+      }
       await guide.getByText(dodge?'回避を1回すると雷魔法が有効になる':'防御または回避を1回すると雷魔法が有効になる',{exact:true}).waitFor();
       if (touch) await tap(page.getByRole('button',{name:dodge?'回避':'防御',exact:true}));
       else await page.keyboard.press(dodge?'ShiftLeft':'KeyF');
@@ -678,8 +683,10 @@ for (const stage of [2,4,6]) for (const touch of [false,true]) {
         Object.assign(game.player,{x:379,y:99,direction:[1,0]});
       });
       if (touch) {
-        await tap(page.locator('[data-slot="3"]'));
-        await tap(page.getByRole('button',{name:'魔法・道具',exact:true}));
+        await tap(page.locator('#field-menu'));
+        await tap(page.getByRole('dialog').getByRole('button',{name:'魔法・道具',exact:true}));
+        await tap(page.getByRole('dialog').getByRole('button',{name:'雷魔法',exact:true}));
+        await tap(page.locator('[data-action="cast"]'));
       } else {
         await page.keyboard.press('Digit4');
         await page.keyboard.press('KeyQ');
@@ -693,3 +700,103 @@ for (const stage of [2,4,6]) for (const touch of [false,true]) {
     } finally {await context.close();}
   });
 }
+
+test('タブレットのマップが指定4画面に収まり、PCではサイドバーが残る', {timeout:15000}, async()=>{
+  const touch=await browser.newContext({hasTouch:true,isMobile:true,viewport:{width:1024,height:768}});
+  const desktop=await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+    const url=new URL('./kingdom/',base).href;
+    const page=await touch.newPage();
+    await page.goto(url);
+    await page.locator('#start:enabled').tap();
+    for (const [width,height] of [[1024,768],[1180,820],[1366,1024],[768,1024],[1024,768]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(width=>Math.abs(document.querySelector('#world').getBoundingClientRect().width-width)<2,width);
+      const box=await page.locator('#world').boundingBox();
+      assert.ok(Math.abs(box.width/box.height-5/3)<.01);
+      assert.ok(box.x>=-.5 && box.y>=0 && box.x+box.width<=width+.5 && box.y+box.height<=height+.5);
+      assert.equal(await page.locator('.layout aside').isVisible(),false);
+      assert.match(await page.locator('#stats').innerText(),/HP.*MP.*気力/);
+      assert.ok(await page.locator('#objective-text').isVisible());
+      const joystick=await page.locator('#joystick').boundingBox();
+      assert.ok(joystick.width>=100 && joystick.width<=130 && joystick.x+joystick.width<width/2);
+      for (const button of await page.locator('.touch-actions button').all()) {
+        const hit=await button.boundingBox();
+        assert.ok(hit.width>=44 && hit.height>=44 && hit.x>width/2 && hit.y+hit.height<=height);
+      }
+    }
+    const pc=await desktop.newPage();
+    await pc.goto(url);
+    await pc.locator('#start:enabled').click();
+    await pc.locator('.layout aside').waitFor();
+    assert.equal(await pc.locator('#touch-pad').isVisible(),false);
+    const size=await pc.locator('#world').boundingBox();
+    assert.ok(size.width>980 && size.width<990);
+  } finally {await touch.close();await desktop.close();}
+});
+
+test('タブレットでは移動しながら攻撃と魔法を使え、メニューと読解から戻れる', {timeout:20000}, async()=>{
+  const context=await browser.newContext({hasTouch:true,isMobile:true,viewport:{width:1024,height:768}});
+  try {
+    const page=await context.newPage();
+    await page.goto(new URL('./kingdom/',base).href);
+    await page.evaluate(async()=>{
+      const {Game}=await import('./js/game.js');
+      const tick=Game.prototype.tick;
+      Game.prototype.tick=function(...args) { window.tabletGame=this;return tick.apply(this,args); };
+    });
+    await page.locator('#start:enabled').tap();
+    await page.waitForFunction(()=>Boolean(window.tabletGame));
+    const menu=page.locator('#field-menu');
+    const dialog=page.getByRole('dialog');
+    await menu.tap();
+    for (const name of ['魔法・道具','所持品・装備','冒険の記録','周辺地図','設定','BGM オフ']) {
+      await dialog.getByRole('button',{name,exact:true}).waitFor();
+    }
+    await dialog.getByRole('button',{name:'周辺地図',exact:true}).tap();
+    await dialog.locator('canvas.menu-map').waitFor();
+    await dialog.getByRole('button',{name:'メニューへ戻る'}).tap();
+    await dialog.getByRole('button',{name:'魔法・道具',exact:true}).tap();
+    await dialog.getByRole('button',{name:'氷魔法',exact:true}).tap();
+    await page.locator('#touch-slot').filter({hasText:'氷魔法'}).waitFor();
+
+    const cdp=await context.newCDPSession(page);
+    const stick=await page.locator('#joystick').boundingBox();
+    const move={id:1,x:stick.x+stick.width*.83,y:stick.y+stick.height*.5};
+    async function movingAction(action,check) {
+      const target=await page.locator('[data-action="'+action+'"]').boundingBox();
+      const hit={id:2,x:target.x+target.width*.5,y:target.y+target.height*.5};
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[move]});
+      try {
+        const x=await page.evaluate(()=>window.tabletGame.player.x);
+        await page.waitForFunction(x=>window.tabletGame.player.x>x+6,x);
+        const before=await page.evaluate(()=>window.tabletGame.player.x);
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[move,hit]});
+        await check();
+        await page.waitForFunction(x=>window.tabletGame.player.x>x+5,before);
+      } finally {await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+    }
+    await movingAction('attack',()=>page.waitForFunction(()=>window.tabletGame.player.attack>0));
+    await movingAction('cast',()=>page.waitForFunction(()=>window.tabletGame.projectiles.some(p=>p.spell?.id==='ice')));
+    assert.equal(await page.evaluate(()=>scrollY),0);
+
+    // The test setup moves to an already existing clue to isolate dialog behavior.
+    await page.evaluate(()=>Object.assign(window.tabletGame.player,{x:96,y:228}));
+    await page.locator('[data-action="interact"]').tap();
+    await dialog.getByRole('heading',{name:'水車番の証言'}).waitFor();
+    await page.locator('#touch-pad').waitFor({state:'hidden'});
+    assert.ok(await dialog.locator('.reading').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=20));
+    await dialog.getByRole('button',{name:'行動を選ぶ',exact:true}).tap();
+    await dialog.locator('.answer-layout').waitFor();
+    assert.ok(await dialog.evaluate(e=>e.getBoundingClientRect().width>950));
+    assert.ok(await dialog.locator('.plan-choices button').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=20));
+    await dialog.getByRole('button',{name:'閉じる'}).tap();
+    await page.locator('#touch-pad').waitFor();
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('seven-seals-v1:snapshot')));
+    assert.equal(saved.history[0].stage,1);
+    assert.equal(saved.progress.unlocked,1);
+    await page.reload();
+    await page.locator('#start:enabled').waitFor();
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('seven-seals-v1:snapshot')).progress),saved.progress);
+  } finally {await context.close();}
+});
