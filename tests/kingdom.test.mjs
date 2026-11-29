@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -114,7 +115,7 @@ test('誤答3回後も増援・ロックが発生せず、同じ問題を正答�
 
 test('設定に一致する問題を全10レベルで出し、同じレベルの再挑戦では別問題になる',()=>{
   const progress=initial();
-  assert.equal(progress.settings.reading,3);
+  assert.equal(progress.settings.reading,1);
   for (const level of readingLevels) {
     progress.settings.reading=level;
     for (const {id} of stages) {
@@ -154,7 +155,7 @@ test('公開データの到達可能性とJSON・CSV往復、無効な強調箇�
 });
 
 test('新版の閉鎖扉は強攻撃と氷を遮り、同じ距離の広間内では凍結後に攻撃できる',()=>{
-  const {game}=make(questions.find(q=>q.id==='r2-k2-l3-1'));
+  const {game}=make(questions.find(q=>q.id==='r3-k2-l3-1'));
   prepare(game);
   operate(game,game.question.plan.destination);
   operate(game,'gate');
@@ -189,7 +190,7 @@ test('全120問の難易度、正解、目的地、資料数と文字数を照�
     '01231230011201011001',
     '01231230232302232323',
   ];
-  const ranges=[[80,120],[100,130],[110,150],[130,170],[150,190],[150,200],[150,210],[150,220],[170,230],[200,260]];
+  const ranges=[[20,40],[40,60],[60,90],[80,120],[100,150],[150,200],[150,210],[150,220],[170,230],[200,260]];
   assert.equal(questions.length,120);
   assert.equal(new Set(questions.map(q=>q.id)).size,120);
   for (const {id} of stages) for (const level of readingLevels) {
@@ -207,7 +208,8 @@ test('全120問の難易度、正解、目的地、資料数と文字数を照�
     const [min,max]=ranges[q.difficulty-1];
     assert.ok([...text].length>=min && [...text].length<=max,q.id);
     distinct.add(text);
-    assert.ok(q.plan.options.length>=3 && q.plan.options.length<=4,q.id);
+    if (q.difficulty<=5) assert.equal(q.plan.options.length,3,q.id);
+    else assert.ok(q.plan.options.length>=3 && q.plan.options.length<=4,q.id);
     const guides=battleGuide(q);
     assert.equal(guides.length,q.stageId%2?0:1);
     if (guides.length) assert.equal(guides[0].steps.length,3);
@@ -230,7 +232,7 @@ test('改訂前の履歴と、初回回答時間を記録したLv.10のバック
 
 for (const stageId of [2,4,6]) for (const action of stageId===2?['dodge']:['guard','dodge']) {
   test('番人 '+stageId+' の'+action+'で最終形態を解除し、時間経過・攻撃・再挑戦を確認する',()=>{
-    const q=questions.find(q=>q.id==='r2-k'+stageId+'-l3-2');
+    const q=questions.find(q=>q.id==='r3-k'+stageId+'-l3-2');
     const {game}=make(q);
     prepare(game);
     operate(game,q.plan.destination);
@@ -293,3 +295,10 @@ for (const stageId of [2,4,6]) for (const action of stageId===2?['dodge']:['guar
     assert.equal(game.activeBoss.magicUnlocked,false);
   });
 }
+
+test('Lv.6〜10の60問は改訂前の内容を保持する',()=>{
+  const high=questions.filter(q=>q.difficulty>=6);
+  assert.equal(high.length,60);
+  const digest=createHash('sha256').update(JSON.stringify(high)).digest('hex');
+  assert.equal(digest,'5dc0d3bab7feb9bc0d7a9c24c4b00622e7cda2a9e8558a70dae9727ac903105a');
+});
